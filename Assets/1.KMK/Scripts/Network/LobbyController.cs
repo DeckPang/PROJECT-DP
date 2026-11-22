@@ -52,6 +52,14 @@ public class LobbyController : MonoBehaviour, INetworkRunnerCallbacks
         return result;
     }
 
+    /// <summary>방에서 나가기 — Runner를 종료해야 다시 방을 만들거나 참가할 수 있음.</summary>
+    public async Task Leave()
+    {
+        if (bootstrap != null) await bootstrap.Shutdown();
+        _runner = null;
+        _state  = null;
+    }
+
     public void ToggleMyReady()
     {
         int slot = GetMySlot();
@@ -81,6 +89,13 @@ public class LobbyController : MonoBehaviour, INetworkRunnerCallbacks
     }
 
     // ── 내부 ────────────────────────────────────────────────────────
+
+    private void OnDestroy()
+    {
+        // 게임 씬으로 넘어간 뒤에는 Runner 콜백을 받지 않도록 해제
+        // (남겨두면 종료/연결 끊김 때 이미 사라진 로비 UI를 건드려 예외가 남)
+        if (_runner != null) _runner.RemoveCallbacks(this);
+    }
 
     private void AttachToRunner(NetworkRunner runner)
     {

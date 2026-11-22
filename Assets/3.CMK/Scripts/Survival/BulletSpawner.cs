@@ -1,35 +1,50 @@
+using System;
 using UnityEngine;
 
 public class BulletSpawner : MonoBehaviour
 {
     public SpawnData data;
-    public GameObject bullet;     
+    public GameObject bullet;
 
-    [Header("ª˝º∫ ¡÷±‚")]
+    [Header("ÏÉùÏÑ± Ï£ºÍ∏∞")]
     public float spawn_time = 0.0f;
     public float current_time = 1.5f;
 
     private int count = 0;
+    private int syncId = -1;
+
+    public event Action<Bullet> BulletCreated;
+
+    public void SetSyncId(int value)
+    {
+        syncId = value;
+    }
 
     void Update()
     {
         spawn_time += Time.deltaTime;
 
-        //  ¡ﬂΩ… πŸ∂Û∫∏±‚
+        // Ï§ëÏã¨ Î∞îÎùºÎ≥¥Í∏∞
         Vector3 center = Vector3.zero;
         Vector3 direction = center - transform.position;
         direction.y = 0.0f;
 
-        // spawner¿« Ω√º±√≥∏Æ
+        // spawnerÏùò ÏãúÏÑ†Ï≤òÎ¶¨
         if (direction != Vector3.zero)
         {
             transform.rotation = Quaternion.LookRotation(direction);
         }
 
-        //  √—æÀ ª˝º∫ (Spawner πÊ«‚ ±◊¥Î∑Œ ªÁøÎ)
+        // Ï¥ùÏïå ÏÉùÏÑ± (Spawner Î∞©Ìñ• Í∑∏ÎåÄÎ°ú ÏÇ¨Ïö©)
         if (spawn_time >= data.bulletSpawnDelay && count == 0)
         {
-            Instantiate(bullet, transform.position, transform.rotation);
+            GameObject createdObject = Instantiate(bullet, transform.position, transform.rotation);
+            Bullet createdBullet = createdObject.GetComponent<Bullet>();
+            if (createdBullet != null)
+            {
+                createdBullet.SetSyncId(syncId);
+                BulletCreated?.Invoke(createdBullet);
+            }
             count++;
         }
 

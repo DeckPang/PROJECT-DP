@@ -165,17 +165,18 @@ public class GameDebugUI : MonoBehaviour
             if (!sessionValid)
                 currentTurnText.text = "GameSession 대기 중...";
             else if (gameOver)
-                currentTurnText.text = $"게임 종료! 🏆 승자 = Slot {_session.WinnerSlot}";
+                currentTurnText.text = $"게임 종료! 승자 = Slot {_session.WinnerSlot}";
             else
-                currentTurnText.text = $"라운드 {_session.RoundNumber} · Turn {_session.TurnNumber} — Slot {_session.CurrentTurnSlot} · ⏱{_session.TurnSecondsRemaining:0.0}s";
+                currentTurnText.text = $"라운드 {_session.RoundNumber}/{GameSession.MaxRounds} · Slot {_session.CurrentTurnSlot} 차례 · {_session.TurnSecondsRemaining:0.0}초";
         }
 
         // 플레이어 리스트 (+ 손패)
+        // (이모지는 게임 폰트에 글리프가 없어 □로 깨지므로 글자로 표기)
         if (playersListText != null)
         {
             var sb = new StringBuilder();
             if (sessionValid)
-                sb.AppendLine($"🏆 트로피 노드: Node {_session.TrophyNodeId} (가격 {GameSession.TrophyPrice}💰)");
+                sb.AppendLine($"트로피 노드: Node {_session.TrophyNodeId} (가격 {GameSession.TrophyPrice}코인)");
             for (int slot = 0; slot < 4; slot++)
             {
                 var p = FindBySlot(slot);
@@ -186,8 +187,8 @@ public class GameDebugUI : MonoBehaviour
                 else
                 {
                     string marker = (sessionValid && _session.CurrentTurnSlot == slot) ? " ◀ 차례" : "";
-                    sb.AppendLine($"Slot {slot}: {p.PlayerName} | Node {p.CurrentNodeId} | 🏆{p.Trophies} 💰{p.Coins}{marker}");
-                    sb.AppendLine($"   ✋ {FormatHand(p)}");
+                    sb.AppendLine($"Slot {slot}: {p.PlayerName} | Node {p.CurrentNodeId} | 트로피 {p.Trophies} · 코인 {p.Coins}{marker}");
+                    sb.AppendLine($"   손패: {FormatHand(p)}");
                 }
             }
             playersListText.text = sb.ToString();
@@ -201,7 +202,7 @@ public class GameDebugUI : MonoBehaviour
                 : "Deck 대기 중...";
         }
 
-        if (endTurnButton  != null) endTurnButton .interactable = sessionValid && !gameOver;
+        if (endTurnButton  != null) endTurnButton .interactable = !gameOver && CanLocalPlayerMove();
         if (moveOneButton  != null) moveOneButton .interactable = !gameOver && CanLocalPlayerMove();
         if (drawCardButton != null) drawCardButton.interactable = !gameOver && CanLocalPlayerDraw();
     }
@@ -252,7 +253,10 @@ public class GameDebugUI : MonoBehaviour
     private void OnClickEndTurn()
     {
         if (!IsSessionValid()) return;
-        _session.RPC_RequestEndTurn();
+        var current = FindBySlot(_session.CurrentTurnSlot);
+        if (current == null || !current.HasInputAuthority) return;
+
+        current.RPC_RequestEndTurn();
     }
 
     private void OnClickMoveOne()

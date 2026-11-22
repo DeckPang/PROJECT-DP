@@ -9,27 +9,38 @@ public class ShieldSpawn : MonoBehaviour
     public GameObject shield_obj;
 
     private bool canReflect = false;
-    private float currentCoolDown = 0f; // SO µ¥ÀÌÅÍ¸¦ Á÷Á¢ °Çµå¸®Áö ¾Ê±â À§ÇÑ ³»ºÎ º¯¼ö
+    private float currentCoolDown = 0f; // SO ë°ì´í„°ë¥¼ ì§ì ‘ ê±´ë“œë¦¬ì§€ ì•Šê¸° ìœ„í•œ ë‚´ë¶€ ë³€ìˆ˜
+    private bool externalControl;
 
-    // UI³ª ´Ù¸¥ Å¬·¡½º¿¡¼­ ÄğÅ¸ÀÓ ºñÀ²À» È®ÀÎÇÒ ¼ö ÀÖ°Ô ÇÁ·ÎÆÛÆ¼ Á¦°ø (¼±ÅÃ »çÇ×)
+    // UIë‚˜ ë‹¤ë¥¸ í´ë˜ìŠ¤ì—ì„œ ì¿¨íƒ€ì„ ë¹„ìœ¨ì„ í™•ì¸í•  ìˆ˜ ìˆê²Œ í”„ë¡œí¼í‹° ì œê³µ (ì„ íƒ ì‚¬í•­)
     public float CoolDownProgress => Mathf.Clamp01(currentCoolDown / data.CoolDown);
+
+    public void SetExternalControl(bool value)
+    {
+        externalControl = value;
+    }
+
+    public bool TryActivate()
+    {
+        if (!canReflect) return false;
+        StartCoroutine(ShieldRoutine());
+        return true;
+    }
 
     void Start()
     {
-        currentCoolDown = data.CoolDown; // ½ÃÀÛ ½Ã ¹Ù·Î »ç¿ë °¡´ÉÇÏ°Ô ¼³Á¤
+        currentCoolDown = data.CoolDown; // ì‹œì‘ ì‹œ ë°”ë¡œ ì‚¬ìš© ê°€ëŠ¥í•˜ê²Œ ì„¤ì •
         canReflect = true;
         shield_obj.SetActive(false);
     }
 
     void Update()
     {
-        // 1. ½ºÅ³ »ç¿ë ·ÎÁ÷
-        if (canReflect && Input.GetMouseButtonDown(0))
-        {
-            StartCoroutine(ShieldRoutine());
-        }
+        // 1. ìŠ¤í‚¬ ì‚¬ìš© ë¡œì§
+        if (!externalControl && Input.GetMouseButtonDown(0))
+            TryActivate();
 
-        // 2. ÄğÅ¸ÀÓ °è»ê ·ÎÁ÷ (³»ºÎ º¯¼ö È°¿ë)
+        // 2. ì¿¨íƒ€ì„ ê³„ì‚° ë¡œì§ (ë‚´ë¶€ ë³€ìˆ˜ í™œìš©)
         if (!canReflect)
         {
             currentCoolDown += Time.deltaTime;
@@ -46,7 +57,7 @@ public class ShieldSpawn : MonoBehaviour
         currentCoolDown = 0f;
 
         shield_obj.SetActive(true);
-        yield return new WaitForSeconds(2f); // ½¯µå À¯Áö ½Ã°£
+        yield return new WaitForSeconds(data.Duration);
         shield_obj.SetActive(false);
     }
 }

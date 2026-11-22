@@ -234,8 +234,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 01614664b831546d2ae94a42149d80ac, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
+  m_Name:
+  m_EditorClassIdentifier:
   m_SendPointerHoverToParent: 1
   m_MoveRepeatDelay: 0.5
   m_MoveRepeatRate: 0.1
@@ -297,6 +297,7 @@ GameObject:
   - component: {fileID: 230253801}
   - component: {fileID: 230253804}
   - component: {fileID: 230253803}
+  - component: {fileID: 230253805}
   m_Layer: 0
   m_Name: GameManager
   m_TagString: Untagged
@@ -358,6 +359,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   timer: {fileID: 230253801}
   gameOverText: {fileID: 588247437}
+--- !u!114 &230253805
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 230253800}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7d6d353e1ef89e541974d0a4b462b682, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  dogPrefab: {fileID: 6054013923097347010, guid: 939dc4ce20d80964fa4dce3438bdb89b, type: 3}
 --- !u!1 &588247435
 GameObject:
   m_ObjectHideFlags: 0

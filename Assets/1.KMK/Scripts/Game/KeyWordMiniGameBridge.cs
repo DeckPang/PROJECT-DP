@@ -1,10 +1,9 @@
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 
 /// <summary>
-/// CMK KeyWord 미니게임의 화면/입력과 KMK 네트워크 상태를 연결합니다.
-/// KeyWord 원본에는 Fusion 의존성을 추가하지 않습니다.
+/// CMK KeyWord 로직에 Fusion 입력과 진행 상태만 연결합니다.
+/// GameSession이 없는 단독 실행에서는 CMK 원본 코드가 그대로 동작합니다.
 /// </summary>
 [DefaultExecutionOrder(-100)]
 public class KeyWordMiniGameBridge : MonoBehaviour
@@ -23,7 +22,6 @@ public class KeyWordMiniGameBridge : MonoBehaviour
 
     private readonly List<NetworkPlayer> _players = new();
     private readonly Dictionary<int, Transform> _visuals = new();
-    private readonly List<GameObject> _sequenceItems = new();
 
     private KeyWord _view;
     private GameSession _session;
@@ -46,8 +44,7 @@ public class KeyWordMiniGameBridge : MonoBehaviour
             return;
         }
 
-        // 통합 실행에서는 기존 로컬 랜덤 진행을 멈추고 이 브리지가 화면을 제어합니다.
-        _view.enabled = false;
+        _view.SetExternalControl(true);
     }
 
     private void Start()
@@ -55,8 +52,7 @@ public class KeyWordMiniGameBridge : MonoBehaviour
         _session = FindAnyObjectByType<GameSession>();
         if (_session == null)
         {
-            // 미니게임 씬을 단독 Play한 경우 기존 CMK 로컬 테스트를 유지합니다.
-            _view.enabled = true;
+            _view.SetExternalControl(false);
             enabled = false;
             return;
         }
@@ -66,6 +62,11 @@ public class KeyWordMiniGameBridge : MonoBehaviour
 
         if (_session.HasStateAuthority)
             _session.BeginMiniGameRound();
+    }
+
+    private void OnDestroy()
+    {
+        if (_view != null) _view.ClearExternalView();
     }
 
     private void Update()
@@ -78,7 +79,7 @@ public class KeyWordMiniGameBridge : MonoBehaviour
         if (_session.Phase == GamePhase.MiniGame)
             HandleInput();
 
-        RefreshSequenceUI();
+        RefreshSequenceUi();
         RefreshPlayerVisuals();
     }
 
@@ -119,10 +120,10 @@ public class KeyWordMiniGameBridge : MonoBehaviour
             }
 
             visual.name = $"KeyWordPlayer_Slot{networkPlayer.SlotIndex}";
-            var collider = visual.GetComponent<Collider>();
+            Collider collider = visual.GetComponent<Collider>();
             if (collider != null) collider.enabled = false;
 
-            var renderer = visual.GetComponentInChildren<Renderer>();
+            Renderer renderer = visual.GetComponentInChildren<Renderer>();
             if (renderer != null)
                 renderer.material.color = SlotColors[networkPlayer.SlotIndex % SlotColors.Length];
 
@@ -144,13 +145,21 @@ public class KeyWordMiniGameBridge : MonoBehaviour
 
     private void SelectActiveOwnedPlayer()
     {
+        for (int i = 0; i < _players.Count && i < 4; i++)
+        {
+            if (!Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i))) continue;
+            NetworkPlayer selected = _players[i];
+            if (selected.HasInputAuthority && selected.MiniGameRank <= 0)
+                _activePlayer = selected;
+        }
+
         if (_activePlayer != null &&
             _activePlayer.HasInputAuthority &&
             _activePlayer.MiniGameRank <= 0)
             return;
 
         _activePlayer = null;
-        foreach (var player in _players)
+        foreach (NetworkPlayer player in _players)
         {
             if (player != null && player.HasInputAuthority && player.MiniGameRank <= 0)
             {
@@ -172,40 +181,34 @@ public class KeyWordMiniGameBridge : MonoBehaviour
         }
     }
 
-    private void RefreshSequenceUI()
+    private void RefreshSequenceUi()
     {
         int slot = _activePlayer != null ? _activePlayer.SlotIndex : -1;
         int progress = _activePlayer != null ? _activePlayer.MiniGameProgress : -1;
         GamePhase phase = _session.Phase;
         if (_shownSlot == slot && _shownProgress == progress && _shownPhase == phase) return;
 
+        bool needsFullRefresh = _shownSlot != slot || _shownPhase != GamePhase.MiniGame;
         _shownSlot = slot;
         _shownProgress = progress;
         _shownPhase = phase;
-        ClearSequenceUI();
 
-        if (_activePlayer == null || _session.Phase != GamePhase.MiniGame) return;
-        if (_view.KeyWordPrefabs == null || _view.uiDistance == null) return;
-
-        for (int offset = 0; offset < _view.StartCount; offset++)
+        if (_activePlayer == null || phase != GamePhase.MiniGame)
         {
-            int sequenceIndex = progress + offset;
-            if (sequenceIndex >= GameSession.MiniGameTargetCount) break;
-
-            int keyIndex = _session.GetExpectedMiniGameKey(slot, sequenceIndex);
-            GameObject item = Instantiate(_view.KeyWordPrefabs, _view.uiDistance, false);
-            item.GetComponent<TMP_Text>().text = Keys[keyIndex].ToString();
-            item.GetComponent<RectTransform>().anchoredPosition =
-                new Vector2(sequenceIndex * _view.Spacing, 0f);
-            _sequenceItems.Add(item);
+            _view.ClearExternalView();
+            return;
         }
+
+        if (needsFullRefresh)
+            _view.ConfigureExternalView(progress, index => GetExpectedKey(slot, index));
+        else
+            _view.SyncExternalProgress(progress, index => GetExpectedKey(slot, index));
     }
 
-    private void ClearSequenceUI()
+    private KeyCode GetExpectedKey(int slot, int progress)
     {
-        foreach (var item in _sequenceItems)
-            if (item != null) Destroy(item);
-        _sequenceItems.Clear();
+        int keyIndex = _session.GetExpectedMiniGameKey(slot, progress);
+        return Keys[keyIndex];
     }
 
     private void RefreshPlayerVisuals()
@@ -216,9 +219,12 @@ public class KeyWordMiniGameBridge : MonoBehaviour
             NetworkPlayer networkPlayer = _players[i];
             if (!_visuals.TryGetValue(networkPlayer.SlotIndex, out Transform visual)) continue;
 
-            Vector3 laneOffset = Vector3.forward * ((i - center) * LaneSpacing);
-            Vector3 progressOffset = Vector3.right * (networkPlayer.MiniGameProgress * _view.moveDistance);
-            visual.position = _startPosition + laneOffset + progressOffset;
+            Vector3 laneStart = _startPosition +
+                Vector3.forward * ((i - center) * LaneSpacing);
+            _view.PlacePlayerAtProgress(
+                visual,
+                laneStart,
+                networkPlayer.MiniGameProgress);
         }
     }
 
@@ -238,13 +244,13 @@ public class KeyWordMiniGameBridge : MonoBehaviour
 
         if (_activePlayer != null && _session.Phase == GamePhase.MiniGame)
         {
-            string devText = CountOwnedPlayers() > 1 ? " (단독 테스트 순차 조작)" : string.Empty;
+            string devText = CountOwnedPlayers() > 1 ? " (1~4로 조작 슬롯 변경)" : string.Empty;
             GUILayout.Label($"조작: Slot {_activePlayer.SlotIndex}{devText}");
             GUILayout.Label("화면에 표시된 WASD를 순서대로 누르세요.");
         }
 
         GUILayout.Space(8f);
-        foreach (var player in _players)
+        foreach (NetworkPlayer player in _players)
         {
             string rank = player.MiniGameRank > 0 ? $"{player.MiniGameRank}등" : "진행 중";
             GUILayout.Label(
@@ -257,7 +263,7 @@ public class KeyWordMiniGameBridge : MonoBehaviour
     private int CountOwnedPlayers()
     {
         int count = 0;
-        foreach (var player in _players)
+        foreach (NetworkPlayer player in _players)
             if (player != null && player.HasInputAuthority) count++;
         return count;
     }

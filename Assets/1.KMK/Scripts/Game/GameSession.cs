@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using Fusion;
 using UnityEngine;
 
@@ -22,8 +23,10 @@ public class GameSession : NetworkBehaviour
     public const int MaxSlots = 4;
     public const int GameSceneBuildIndex = 1;
     public const int KeyWordMiniGameSceneBuildIndex = 2;
+    public const int SurvivalMiniGameSceneBuildIndex = 3;
     public const int MiniGameTargetCount = 20;
     public const float MiniGameDurationSeconds = 30f;
+    public const float SurvivalMiniGameDurationSeconds = 60f;
     public const float MiniGameResultSeconds = 3f;
 
     // ── Networked 상태 ───────────────────────────────────────────────
@@ -60,12 +63,20 @@ public class GameSession : NetworkBehaviour
     public event Action TurnChanged;
     public event Action PhaseChanged;
     public event Action MiniGameStateChanged;
+    public event Action<int, Vector3> SurvivalSpawnerSpawned;
+    public event Action<int, Vector3> SurvivalBulletReflected;
 
     /// <summary>한 라운드가 완료된 직후(= 미니게임 트리거 지점). 인자: 방금 완료된 라운드 번호. 모든 클라에서 발생.</summary>
     public event Action<int> RoundCompleted;
 
     /// <summary>트로피 몇 개를 먼저 모으면 승리인지 (기획서: 3개).</summary>
     public const int TrophiesToWin = 3;
+
+    /// <summary>
+    /// 진행할 최대 라운드 수. 이 라운드의 미니게임 보상까지 끝나면 트로피 → 코인 순으로 승자를 정합니다.
+    /// 기획서는 10턴 제한이지만 프로토타입 시연 길이(약 10분)에 맞춰 5로 둡니다.
+    /// </summary>
+    public const int MaxRounds = 5;
 
     /// <summary>게임 승자 슬롯. -1이면 진행 중.</summary>
     [Networked, OnChangedRender(nameof(OnWinnerChanged))]
@@ -127,6 +138,8 @@ public class GameSession : NetworkBehaviour
             for (int i = 0; i < MaxSlots; i++)
                 MiniGameRanking.Set(i, -1);
             PickRandomTrophyNode();
+            if (TrophyNodeId < 0)
+                StartCoroutine(PickTrophyNodeWhenBoardReady());
             StartTurnTimer();
         }
 
@@ -141,6 +154,8 @@ public class GameSession : NetworkBehaviour
         if (!HasStateAuthority) return;
         if (WinnerSlot >= 0) return;   // 이미 게임 종료
         if (Phase != GamePhase.Board) return;
+
+        FindPlayerInSlot(CurrentTurnSlot)?.SetTrophyPurchasePending(false);
 
         // 방금 끝난 턴을 라운드 카운트에 반영. 점유된 모든 슬롯이 한 턴씩 끝내면 라운드 완료 → 미니게임 트리거.
         TurnsThisRound++;
@@ -247,7 +262,8 @@ public class GameSession : NetworkBehaviour
 
         // 현재 플레이어가 이동/분기 중이면 끝날 때까지 자동 종료 보류.
         var current = FindPlayerInSlot(CurrentTurnSlot);
-        if (current != null && (current.PendingSteps > 0 || current.IsAwaitingBranch))
+        if (current != null &&
+            (current.PendingSteps > 0 || current.IsAwaitingBranch || current.IsTrophyPurchasePending))
             return;
 
         Debug.Log($"[GameSession] 턴 시간 초과 → 자동 턴 종료 (Slot {CurrentTurnSlot})");
@@ -291,8 +307,8 @@ public class GameSession : NetworkBehaviour
         foreach (var player in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
             player.ResetMiniGameState();
 
-        Debug.Log($"[GameSession] KeyWord 미니게임 씬 로드 (seed={MiniGameSeed})");
-        Runner.LoadScene(SceneRef.FromIndex(KeyWordMiniGameSceneBuildIndex));
+        Debug.Log($"[GameSession] Survival 미니게임 씬 로드 (seed={MiniGameSeed})");
+        Runner.LoadScene(SceneRef.FromIndex(SurvivalMiniGameSceneBuildIndex));
     }
 
     /// <summary>KeyWord 씬이 준비된 뒤 Host가 호출합니다.</summary>
@@ -303,6 +319,40 @@ public class GameSession : NetworkBehaviour
         Phase = GamePhase.MiniGame;
         MiniGameTimer = TickTimer.CreateFromSeconds(Runner, MiniGameDurationSeconds);
         Debug.Log($"[GameSession] KeyWord 미니게임 시작 ({MiniGameDurationSeconds:0}초)");
+    }
+
+    /// <summary>Survival 씬이 준비된 뒤 Host가 호출합니다.</summary>
+    public void BeginSurvivalMiniGameRound()
+    {
+        if (!HasStateAuthority || Phase != GamePhase.LoadingMiniGame) return;
+
+        Phase = GamePhase.MiniGame;
+        MiniGameTimer = TickTimer.CreateFromSeconds(Runner, SurvivalMiniGameDurationSeconds);
+        Debug.Log($"[GameSession] Survival 미니게임 시작 ({SurvivalMiniGameDurationSeconds:0}초)");
+    }
+
+    public void BroadcastSurvivalSpawner(int bulletId, Vector3 position)
+    {
+        if (!HasStateAuthority || Phase != GamePhase.MiniGame) return;
+        RPC_SpawnSurvivalSpawner(bulletId, position);
+    }
+
+    public void BroadcastSurvivalBulletReflection(int bulletId, Vector3 direction)
+    {
+        if (!HasStateAuthority || Phase != GamePhase.MiniGame) return;
+        RPC_ReflectSurvivalBullet(bulletId, direction);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_SpawnSurvivalSpawner(int bulletId, Vector3 position)
+    {
+        SurvivalSpawnerSpawned?.Invoke(bulletId, position);
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    private void RPC_ReflectSurvivalBullet(int bulletId, Vector3 direction)
+    {
+        SurvivalBulletReflected?.Invoke(bulletId, direction);
     }
 
     /// <summary>Host와 클라이언트가 동일하게 계산하는 슬롯별 WASD 정답입니다.</summary>
@@ -335,6 +385,26 @@ public class GameSession : NetworkBehaviour
             CompleteMiniGame();
     }
 
+    public void RegisterSurvivalElimination(NetworkPlayer player)
+    {
+        if (!HasStateAuthority || Phase != GamePhase.MiniGame || player == null) return;
+        if (player.MiniGameRank > 0) return;
+
+        int remaining = CountUnrankedMiniGamePlayers();
+        AssignMiniGameRank(player, Mathf.Clamp(remaining, 1, MaxSlots));
+
+        if (remaining > 2) return;
+
+        foreach (var survivor in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
+        {
+            if (survivor == null || survivor.MiniGameRank > 0) continue;
+            AssignMiniGameRank(survivor, 1);
+            break;
+        }
+
+        CompleteMiniGame();
+    }
+
     private void CompleteMiniGameWithTimeout()
     {
         var unfinished = new System.Collections.Generic.List<NetworkPlayer>();
@@ -352,13 +422,38 @@ public class GameSession : NetworkBehaviour
 
         foreach (var player in unfinished)
         {
-            int rank = MiniGameFinishedCount + 1;
-            MiniGameFinishedCount = rank;
-            player.SetMiniGameRank(rank);
-            MiniGameRanking.Set(rank - 1, player.SlotIndex);
+            int rank = FindFirstOpenMiniGameRank();
+            if (rank <= 0) break;
+            AssignMiniGameRank(player, rank);
         }
 
         CompleteMiniGame();
+    }
+
+    private void AssignMiniGameRank(NetworkPlayer player, int rank)
+    {
+        if (player == null || player.MiniGameRank > 0) return;
+        if (rank < 1 || rank > MaxSlots) return;
+
+        player.SetMiniGameRank(rank);
+        MiniGameRanking.Set(rank - 1, player.SlotIndex);
+        MiniGameFinishedCount++;
+        Debug.Log($"[GameSession] Survival {rank}등 = Slot {player.SlotIndex}");
+    }
+
+    private int FindFirstOpenMiniGameRank()
+    {
+        for (int rank = 1; rank <= MaxSlots; rank++)
+            if (MiniGameRanking[rank - 1] < 0) return rank;
+        return -1;
+    }
+
+    private static int CountUnrankedMiniGamePlayers()
+    {
+        int count = 0;
+        foreach (var player in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
+            if (player != null && player.MiniGameRank <= 0) count++;
+        return count;
     }
 
     private void CompleteMiniGame()
@@ -368,7 +463,7 @@ public class GameSession : NetworkBehaviour
         MiniGameTimer = default;
         Phase = GamePhase.ShowingMiniGameResult;
         MiniGameResultTimer = TickTimer.CreateFromSeconds(Runner, MiniGameResultSeconds);
-        Debug.Log("[GameSession] KeyWord 미니게임 종료 → 결과 표시 후 보드 복귀");
+        Debug.Log("[GameSession] Survival 미니게임 종료 → 결과 표시 후 보드 복귀");
     }
 
     /// <summary>Game 씬이 다시 로드된 뒤 Host가 보상과 다음 라운드를 시작합니다.</summary>
@@ -377,8 +472,43 @@ public class GameSession : NetworkBehaviour
         if (!HasStateAuthority || Phase != GamePhase.LoadingBoard) return;
 
         ResolveMiniGameRewards();
+
+        // RoundNumber는 이미 다음 라운드 번호 → MaxRounds를 넘었다면 마지막 라운드까지 끝난 것.
+        if (RoundNumber > MaxRounds)
+        {
+            FinishByRoundLimit();
+            return;
+        }
+
         Phase = GamePhase.Board;
         StartNextRoundFromRanking();
+    }
+
+    /// <summary>라운드 제한 도달 — 트로피 → 코인 순으로 승자 확정 (Host 전용).</summary>
+    private void FinishByRoundLimit()
+    {
+        NetworkPlayer best = null;
+        foreach (var p in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
+        {
+            if (p == null) continue;
+            if (best == null || ComparePlacement(p, best) < 0) best = p;
+        }
+        if (best == null) return;
+
+        WinnerSlot = best.SlotIndex;
+        Phase = GamePhase.GameOver;
+        Debug.Log($"[GameSession] {MaxRounds}라운드 종료! 승자 = Slot {WinnerSlot} (트로피 {best.Trophies}, 코인 {best.Coins})");
+    }
+
+    /// <summary>
+    /// 최종 순위 비교: 트로피 많은 순 → 코인 많은 순 → 슬롯 번호 빠른 순. 음수면 a가 상위.
+    /// (기획서의 완전 동률 시 1:1 미니게임은 프로토타입 범위 밖이라 슬롯 순으로 대체)
+    /// </summary>
+    public static int ComparePlacement(NetworkPlayer a, NetworkPlayer b)
+    {
+        if (a.Trophies != b.Trophies) return b.Trophies.CompareTo(a.Trophies);
+        if (a.Coins    != b.Coins)    return b.Coins.CompareTo(a.Coins);
+        return a.SlotIndex.CompareTo(b.SlotIndex);
     }
 
     private static NetworkPlayer FindPlayerInSlot(int slot)
@@ -445,16 +575,59 @@ public class GameSession : NetworkBehaviour
         Debug.Log($"[GameSession] 트로피 노드 → Node {TrophyNodeId} (가격 {TrophyPrice} 코인)");
     }
 
-    /// <summary>Host — 플레이어가 트로피 노드에 도착했고 코인이 충분하면 트로피 구매(마리오파티식).</summary>
-    public void TryBuyTrophyAt(NetworkPlayer player)
+    private IEnumerator PickTrophyNodeWhenBoardReady()
+    {
+        while (HasStateAuthority && TrophyNodeId < 0)
+        {
+            var boardMgr = FindAnyObjectByType<BoardManager>();
+            if (boardMgr != null && boardMgr.Nodes != null && boardMgr.Nodes.Count > 0)
+            {
+                PickRandomTrophyNode();
+                yield break;
+            }
+
+            yield return null;
+        }
+    }
+
+    public void OpenTrophyPurchaseAt(NetworkPlayer player)
     {
         if (!HasStateAuthority || player == null) return;
         if (WinnerSlot >= 0) return;
+        if (Phase != GamePhase.Board || CurrentTurnSlot != player.SlotIndex) return;
         if (TrophyNodeId < 0 || player.CurrentNodeId != TrophyNodeId) return;
+
+        player.SetTrophyPurchasePending(true);
+        Debug.Log($"[GameSession] Slot {player.SlotIndex} 트로피 구매 선택 대기");
+    }
+
+    public void ResolveTrophyPurchase(NetworkPlayer player, bool buy)
+    {
+        if (!HasStateAuthority || player == null) return;
+        if (!player.IsTrophyPurchasePending) return;
+
+        player.SetTrophyPurchasePending(false);
+        if (!buy)
+        {
+            Debug.Log($"[GameSession] Slot {player.SlotIndex} 트로피 구매 거절");
+            player.ResumeAfterTrophyChoice();
+            return;
+        }
+
+        if (WinnerSlot >= 0 ||
+            Phase != GamePhase.Board ||
+            CurrentTurnSlot != player.SlotIndex ||
+            TrophyNodeId < 0 ||
+            player.CurrentNodeId != TrophyNodeId)
+        {
+            player.ResumeAfterTrophyChoice();
+            return;
+        }
 
         if (!player.TrySpendCoins(TrophyPrice))
         {
             Debug.Log($"[GameSession] Slot {player.SlotIndex} 트로피 노드 도착 — 코인 부족 ({player.Coins}/{TrophyPrice})");
+            player.ResumeAfterTrophyChoice();
             return;
         }
 
@@ -462,6 +635,7 @@ public class GameSession : NetworkBehaviour
         Debug.Log($"[GameSession] Slot {player.SlotIndex} 트로피 구매! (코인 -{TrophyPrice})");
         PickRandomTrophyNode();   // 구매 후 트로피는 다른 노드로 이동
         CheckWinCondition();
+        player.ResumeAfterTrophyChoice();
     }
 
     /// <summary>트로피 3개 이상 보유자가 있으면 승자 확정 (Host 전용). 트로피 노드 구매 후 호출.</summary>
@@ -482,15 +656,7 @@ public class GameSession : NetworkBehaviour
         }
     }
 
-    // ── RPC: Client → Host ──────────────────────────────────────────
-
-    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
-    public void RPC_RequestEndTurn(RpcInfo info = default)
-    {
-        // Phase 1.2: 디버그 목적 — 누구나 호출 가능
-        // TODO Phase 1.3+: info.Source가 현재 턴의 슬롯 주인인지 검증
-        AdvanceTurn();
-    }
+    // 턴 종료 요청은 NetworkPlayer.RPC_RequestEndTurn (InputAuthority 검증)으로 받습니다.
 
     // ── 변경 감지 (모든 클라이언트에서 호출됨) ────────────────────────
 

@@ -1,11 +1,35 @@
+using System;
 using UnityEngine;
 
 public class Player_Move : MonoBehaviour
 {
     public PlayerData data;
-   
+
     private bool gameOver;
     private Rigidbody rb;
+    private bool externalControl;
+    private Vector2 externalMoveInput;
+    private Vector3 externalLookTarget;
+
+    public event Action<Player_Move, Bullet> Hit;
+
+    public void SetExternalControl(bool value)
+    {
+        externalControl = value;
+    }
+
+    public void SetExternalInput(Vector2 moveInput, Vector3 lookTarget)
+    {
+        externalMoveInput = Vector2.ClampMagnitude(moveInput, 1f);
+        externalLookTarget = lookTarget;
+    }
+
+    public void ApplyExternalPose(Vector3 position, Vector3 lookTarget, float positionLerp)
+    {
+        transform.position = Vector3.Lerp(transform.position, position, positionLerp);
+        externalLookTarget = lookTarget;
+        Look();
+    }
 
     void Start()
     {
@@ -21,13 +45,12 @@ public class Player_Move : MonoBehaviour
             Move();
             Look();
         }
-        
     }
-
 
     private void OnCollisionEnter(Collision collision)
     {
-        if (collision.collider.CompareTag("Bullet") && !gameOver)
+        Bullet bullet = collision.collider.GetComponent<Bullet>();
+        if (bullet != null && !gameOver)
         {
             gameOver = true;
 
@@ -37,25 +60,25 @@ public class Player_Move : MonoBehaviour
             rb.AddForce(dir * data.knockbackForce, ForceMode.Impulse);
 
             PlayerLifeManager.Instance.OnPlayerDied(gameObject);
-            // ¿©±â¿¡ °ÔÀÓ ¿À¹ö ÀÌº¥Æ®(UI Ç¥½Ã µî)¸¦ Ãß°¡ÇÏ¸é ÁÁ½À´Ï´Ù.
+            Hit?.Invoke(this, bullet);
+            // ì—¬ê¸°ì— ê²Œì„ ì˜¤ë²„ ì´ë²¤íŠ¸(UI í‘œì‹œ ë“±)ë¥¼ ì¶”ê°€í•˜ë©´ ì¢‹ìŠµë‹ˆë‹¤.
             Debug.Log("Game Over!");
         }
     }
 
     void Move()
     {
-        float h = Input.GetAxis("Horizontal");
-        float v = Input.GetAxis("Vertical");
+        float h = externalControl ? externalMoveInput.x : Input.GetAxis("Horizontal");
+        float v = externalControl ? externalMoveInput.y : Input.GetAxis("Vertical");
 
-        Vector3 pos = transform.position; // ÇöÀç À§Ä¡
+        Vector3 pos = transform.position; // í˜„ì¬ ìœ„ì¹˜
 
-        if (pos.magnitude > data.moveRange) // ¿øÁ¡À¸·ÎºÎÅÍ moveRange¸¦ ³Ñ¾úÀ» ¶§
+        if (pos.magnitude > data.moveRange) // ì›ì ìœ¼ë¡œë¶€í„° moveRangeë¥¼ ë„˜ì—ˆì„ ë•Œ
         {
             transform.position = pos.normalized * data.moveRange;
         }
 
-
-        // ¿ùµå ÁÂÇ¥ ±âÁØ ÀÌµ¿
+        // ì›”ë“œ ì¢Œí‘œ ê¸°ì¤€ ì´ë™
         Vector3 move = new Vector3(h, 0, v);
 
         rb.MovePosition(rb.position + move * data.speed * Time.deltaTime);
@@ -63,28 +86,32 @@ public class Player_Move : MonoBehaviour
 
     void Look()
     {
-        Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-        RaycastHit hit;
-
-        if (Physics.Raycast(ray, out hit))
+        Vector3 target;
+        if (externalControl)
         {
-            Vector3 target = hit.point;
-
-            Vector3 direction = target - transform.position;
-            direction.y = 0f;
-
-            // ³Ê¹« °¡±î¿ì¸é È¸Àü ¾ÈÇÔ
-            if (direction.sqrMagnitude < data.stopDistance * data.stopDistance)
-                return;
-
-            Quaternion targetRot = Quaternion.LookRotation(direction);
-
-            // ºÎµå·´°Ô È¸Àü
-            transform.rotation = Quaternion.Lerp(
-                transform.rotation,
-                targetRot,
-                data.rotateSpeed * Time.deltaTime
-            );
+            target = externalLookTarget;
         }
+        else
+        {
+            Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
+            if (!Physics.Raycast(ray, out RaycastHit hit)) return;
+            target = hit.point;
+        }
+
+        Vector3 direction = target - transform.position;
+        direction.y = 0f;
+
+        // ë„ˆë¬´ ê°€ê¹Œìš°ë©´ íšŒì „ ì•ˆí•¨
+        if (direction.sqrMagnitude < data.stopDistance * data.stopDistance)
+            return;
+
+        Quaternion targetRot = Quaternion.LookRotation(direction);
+
+        // ë¶€ë“œëŸ½ê²Œ íšŒì „
+        transform.rotation = Quaternion.Lerp(
+            transform.rotation,
+            targetRot,
+            data.rotateSpeed * Time.deltaTime
+        );
     }
 }

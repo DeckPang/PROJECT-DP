@@ -152,26 +152,34 @@ public class CardHandView : MonoBehaviour
     //  3) 그것도 없으면 첫 소유 플레이어
     private NetworkPlayer PickActivePlayer()
     {
-        if (_session != null)
+        if (SessionUsable)
         {
             foreach (var p in _ownedPlayers)
             {
-                if (p != null && p.SlotIndex == _session.CurrentTurnSlot)
+                if (IsUsable(p) && p.SlotIndex == _session.CurrentTurnSlot)
                     return p;
             }
         }
 
-        if (_localPlayer != null && _ownedPlayers.Contains(_localPlayer))
+        if (IsUsable(_localPlayer) && _ownedPlayers.Contains(_localPlayer))
             return _localPlayer;
 
         foreach (var p in _ownedPlayers)
         {
-            if (p != null)
+            if (IsUsable(p))
                 return p;
         }
 
         return null;
     }
+
+    // 세션 종료(로비 복귀/연결 끊김) 순간에는 객체가 남아 있어도 Networked 값을 읽으면 예외가 나므로,
+    // 읽기 전에 아직 Spawn 상태인지 확인합니다.
+    private bool SessionUsable => _session != null && _session.Object != null && _session.Object.IsValid;
+    private bool DeckUsable    => _deck != null && _deck.Object != null && _deck.Object.IsValid;
+
+    private static bool IsUsable(NetworkPlayer player) =>
+        player != null && player.Object != null && player.Object.IsValid;
 
     private void UpdateActivePlayer()
     {
@@ -243,7 +251,7 @@ public class CardHandView : MonoBehaviour
 
         _items.Clear();
 
-        if (_localPlayer == null)
+        if (!IsUsable(_localPlayer))
             return;
 
         for (int i = 0; i < _localPlayer.HandCards.Length; i++)
@@ -263,10 +271,10 @@ public class CardHandView : MonoBehaviour
 
     public bool CanUseCard(int handIndex, CardDefinition def)
     {
-        if (_localPlayer == null || def == null)
+        if (!IsUsable(_localPlayer) || def == null)
             return false;
 
-        if (_session == null)
+        if (!SessionUsable)
             return false;
 
         if (_session.CurrentTurnSlot != _localPlayer.SlotIndex)
@@ -286,7 +294,7 @@ public class CardHandView : MonoBehaviour
 
     public bool TryUseCard(int handIndex)
     {
-        if (_localPlayer == null)
+        if (!IsUsable(_localPlayer))
             return false;
 
         if (handIndex < 0 || handIndex >= _localPlayer.HandCards.Length)
@@ -333,7 +341,7 @@ public class CardHandView : MonoBehaviour
         if (deckCountText == null)
             return;
 
-        if (_deck == null)
+        if (!DeckUsable)
         {
             deckCountText.text = "Deck: - / Discard: -";
             return;
@@ -347,13 +355,13 @@ public class CardHandView : MonoBehaviour
         if (dragGuideText == null)
             return;
 
-        if (_localPlayer == null)
+        if (!IsUsable(_localPlayer))
         {
             dragGuideText.text = "로컬 플레이어 대기 중...";
             return;
         }
 
-        if (_session == null)
+        if (!SessionUsable)
         {
             dragGuideText.text = "세션 대기 중...";
             return;

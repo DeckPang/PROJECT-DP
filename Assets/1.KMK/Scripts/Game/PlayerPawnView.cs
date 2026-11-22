@@ -9,6 +9,8 @@ using UnityEngine;
 /// </summary>
 public class PlayerPawnView : MonoBehaviour
 {
+    private static readonly int IsRunHash = Animator.StringToHash("IsRun");
+
     [Header("Move Settings")]
     [SerializeField] private float verticalOffset = 0.75f;
     [SerializeField] private float moveDuration   = 0.4f;
@@ -32,6 +34,8 @@ public class PlayerPawnView : MonoBehaviour
 
     private NetworkPlayer _networkPlayer;
     private BoardManager  _boardMgr;
+    private Animator      _animator;
+    private Transform     _characterVisual;
     private Coroutine     _activeMove;
     private int           _lastNodeId = -1;
 
@@ -48,12 +52,15 @@ public class PlayerPawnView : MonoBehaviour
     {
         _networkPlayer = player;
         _boardMgr      = boardMgr;
+        _animator      = GetComponentInChildren<Animator>(true);
+        _characterVisual = _animator != null ? _animator.transform : null;
         _all.Add(this);
 
         if (_networkPlayer != null)
             _networkPlayer.PositionChanged += OnPositionChanged;
 
         ApplyVisuals();
+        SetRunning(false);
 
         _lastNodeId = _networkPlayer != null ? _networkPlayer.CurrentNodeId : -1;
         SnapToNodeCenter();
@@ -85,8 +92,27 @@ public class PlayerPawnView : MonoBehaviour
         _lastNodeId   = newNodeId;
 
         // 두 노드 모두 재정렬: 옛 노드(남은 폰들 빈자리 채움) + 새 노드(새 폰 합류)
-        if (oldNodeId != newNodeId) RelayoutPawnsAt(oldNodeId);
+        if (oldNodeId != newNodeId)
+        {
+            FaceNodeDirection(oldNodeId, newNodeId);
+            RelayoutPawnsAt(oldNodeId);
+        }
         RelayoutPawnsAt(newNodeId);
+    }
+
+    private void FaceNodeDirection(int fromNodeId, int toNodeId)
+    {
+        if (_boardMgr == null || _characterVisual == null) return;
+
+        var fromNode = _boardMgr.GetNodeById(fromNodeId);
+        var toNode = _boardMgr.GetNodeById(toNodeId);
+        if (fromNode == null || toNode == null) return;
+
+        Vector3 direction = toNode.transform.position - fromNode.transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f) return;
+
+        _characterVisual.rotation = Quaternion.LookRotation(direction, Vector3.up);
     }
 
     // ── 노드별 폰 재정렬 ───────────────────────────────────────────
@@ -100,6 +126,8 @@ public class PlayerPawnView : MonoBehaviour
         foreach (var p in _all)
         {
             if (p == null || p._networkPlayer == null) continue;
+            // 세션 종료 중 이미 Despawn된 플레이어는 Networked 값을 읽을 수 없음
+            if (p._networkPlayer.Object == null || !p._networkPlayer.Object.IsValid) continue;
             if (p._networkPlayer.CurrentNodeId == nodeId) atNode.Add(p);
         }
         atNode.Sort((a, b) => a._networkPlayer.SlotIndex.CompareTo(b._networkPlayer.SlotIndex));
@@ -138,6 +166,15 @@ public class PlayerPawnView : MonoBehaviour
     private IEnumerator TweenTo(Vector3 end)
     {
         Vector3 start = transform.position;
+        if ((end - start).sqrMagnitude <= 0.0001f)
+        {
+            transform.position = end;
+            SetRunning(false);
+            _activeMove = null;
+            yield break;
+        }
+
+        SetRunning(true);
         float t = 0f;
         while (t < moveDuration)
         {
@@ -147,7 +184,14 @@ public class PlayerPawnView : MonoBehaviour
             yield return null;
         }
         transform.position = end;
+        SetRunning(false);
         _activeMove = null;
+    }
+
+    private void SetRunning(bool isRunning)
+    {
+        if (_animator != null)
+            _animator.SetBool(IsRunHash, isRunning);
     }
 
     private void SnapToNodeCenter()

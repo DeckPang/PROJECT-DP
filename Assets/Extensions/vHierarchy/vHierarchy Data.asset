@@ -610,6 +610,7 @@ MonoBehaviour:
         - globalObjectIdString: GlobalObjectId_V1-2-0c8a19d700d6aaa47a488018ef8a9911-789287894-0
         - globalObjectIdString: GlobalObjectId_V1-2-0c8a19d700d6aaa47a488018ef8a9911-881223946-0
         - globalObjectIdString: GlobalObjectId_V1-2-0c8a19d700d6aaa47a488018ef8a9911-1168634192-0
+        - globalObjectIdString: GlobalObjectId_V1-2-0c8a19d700d6aaa47a488018ef8a9911-2146000000-0
         values:
         - colorIndex: 9
           iconNameOrGuid: Settings Icon
@@ -629,6 +630,8 @@ MonoBehaviour:
           iconNameOrGuid: 
         - colorIndex: 1
           iconNameOrGuid: 
+        - colorIndex: 9
+          iconNameOrGuid: Settings Icon
         - colorIndex: 9
           iconNameOrGuid: Settings Icon
         - colorIndex: 9

@@ -93,8 +93,8 @@ public class CardItemView : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         if (_def == null)
         {
             if (costText != null) costText.text = "-";
-            if (nameText != null) nameText.text = handIndex == NetworkPlayer.FixedHandIndex ? "¶Ñ¹÷¶Ñ¹÷" : "(ºó ½½·Ô)";
-            if (descText != null) descText.text = handIndex == NetworkPlayer.FixedHandIndex ? "°íÁ¤ Ä«µå ½½·Ô" : "";
+            if (nameText != null) nameText.text = handIndex == NetworkPlayer.FixedHandIndex ? "ëšœë²…ëšœë²…" : "(ë¹ˆ ìŠ¬ë¡¯)";
+            if (descText != null) descText.text = handIndex == NetworkPlayer.FixedHandIndex ? "ê³ ì • ì¹´ë“œ ìŠ¬ë¡¯" : "";
             if (stateText != null) stateText.text = "";
             if (background != null) background.color = handIndex == NetworkPlayer.FixedHandIndex ? fixedColor : emptyColor;
         }

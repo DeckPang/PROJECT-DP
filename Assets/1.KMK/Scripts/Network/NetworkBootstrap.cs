@@ -73,24 +73,45 @@ public class NetworkBootstrap : MonoBehaviour
         Runner = null;
     }
 
+    private bool _starting;
+
     private async Task<StartGameResult> StartGameInternal(GameMode mode, string sessionName)
     {
-        if (Runner != null)
+        if (_starting || IsRunning)
         {
             Debug.LogWarning("[NetworkBootstrap] Runner가 이미 실행 중입니다.");
             return default;
         }
 
-        Runner = Instantiate(runnerPrefab);
-        Runner.ProvideInput = true;
+        // 이전 시도가 실패했거나 연결이 끊겨 남아 있는 Runner 정리 (없으면 재접속이 영영 막힘)
+        if (Runner != null) Destroy(Runner.gameObject);
 
-        string session = string.IsNullOrEmpty(sessionName) ? defaultSession : sessionName;
-        return await Runner.StartGame(new StartGameArgs
+        _starting = true;
+        try
         {
-            GameMode = mode,
-            SessionName = session,
-            PlayerCount = maxPlayers,
-            SceneManager = Runner.GetComponent<NetworkSceneManagerDefault>(),
-        });
+            Runner = Instantiate(runnerPrefab);
+            Runner.ProvideInput = true;
+
+            string session = string.IsNullOrEmpty(sessionName) ? defaultSession : sessionName;
+            var result = await Runner.StartGame(new StartGameArgs
+            {
+                GameMode = mode,
+                SessionName = session,
+                PlayerCount = maxPlayers,
+                SceneManager = Runner.GetComponent<NetworkSceneManagerDefault>(),
+            });
+
+            if (!result.Ok)
+            {
+                if (Runner != null) Destroy(Runner.gameObject);
+                Runner = null;
+            }
+
+            return result;
+        }
+        finally
+        {
+            _starting = false;
+        }
     }
 }

@@ -5,21 +5,26 @@ public class Bullet : MonoBehaviour
     public float speed = 4.5f;
     private Rigidbody rb;
 
+    public int SyncId { get; private set; } = -1;
+
+    public void SetSyncId(int value)
+    {
+        SyncId = value;
+    }
+
     void Start()
     {
-
-        Physics.IgnoreLayerCollision( LayerMask.NameToLayer("Bullet"),LayerMask.NameToLayer("Bullet"),true); // Bullet³¢¸®´Â Åë°úµÇ°Ô ÇÔ
+        Physics.IgnoreLayerCollision(LayerMask.NameToLayer("Bullet"), LayerMask.NameToLayer("Bullet"), true); // Bulletë¼ë¦¬ëŠ” í†µê³¼ë˜ê²Œ í•¨
 
         rb = GetComponent<Rigidbody>();
-
         rb.linearVelocity = transform.forward * speed;
 
         Destroy(gameObject, 2.5f);
     }
 
-
     public void Reflect(Vector3 dir)
     {
+        if (rb == null) rb = GetComponent<Rigidbody>();
         rb.linearVelocity = dir.normalized * speed;
     }
 }

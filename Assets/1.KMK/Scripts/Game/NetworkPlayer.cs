@@ -34,12 +34,23 @@ public class NetworkPlayer : NetworkBehaviour
     [Networked, OnChangedRender(nameof(OnCoinsChanged))]
     public int Coins { get; set; }
 
+    [Networked] public NetworkBool IsTrophyPurchasePending { get; set; }
+
     [Networked, OnChangedRender(nameof(OnMiniGameStateChanged))]
     public int MiniGameProgress { get; set; }
 
     /// <summary>0이면 미완주, 1~4는 확정 순위.</summary>
     [Networked, OnChangedRender(nameof(OnMiniGameStateChanged))]
     public int MiniGameRank { get; set; }
+
+    [Networked] public Vector3 SurvivalPosition { get; set; }
+    [Networked] public Vector2 SurvivalMoveInput { get; set; }
+    [Networked] public Vector3 SurvivalAim { get; set; }
+    [Networked] public TickTimer SurvivalShieldTimer { get; set; }
+    [Networked] public int SurvivalShieldRequestSequence { get; set; }
+
+    public bool IsSurvivalShieldActive =>
+        Runner != null && !SurvivalShieldTimer.ExpiredOrNotRunning(Runner);
 
     /// <summary>한 칸씩 순차 이동을 제어하는 타이머 (Host 전용 진행).</summary>
     [Networked] private TickTimer StepTimer { get; set; }
@@ -157,6 +168,16 @@ public class NetworkPlayer : NetworkBehaviour
         //ProcessNextStep();
 
         TryStartMoveState(steps); //위에 주석처리하고 이거 추가함
+    }
+
+    /// <summary>턴 종료 요청. 자기 차례이고 이동/분기/트로피 선택이 끝난 상태일 때만 유효.</summary>
+    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+    public void RPC_RequestEndTurn()
+    {
+        if (!IsCurrentTurnOnHost()) return;
+        if (PendingSteps > 0 || IsAwaitingBranch || IsTrophyPurchasePending) return;
+
+        FindAnyObjectByType<GameSession>()?.AdvanceTurn();
     }
 
     /// <summary>공유 덱에서 카드 1장 뽑기 요청. 자기 차례일 때만 유효.</summary>
@@ -300,17 +321,61 @@ public class NetworkPlayer : NetworkBehaviour
             session.RegisterMiniGameFinish(this);
     }
 
+    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+    public void RPC_SubmitSurvivalInput(Vector2 move, Vector3 aim)
+    {
+        var session = FindAnyObjectByType<GameSession>();
+        if (session == null || session.Phase != GamePhase.MiniGame || MiniGameRank > 0) return;
+
+        SurvivalMoveInput = Vector2.ClampMagnitude(move, 1f);
+        SurvivalAim = aim;
+    }
+
+    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+    public void RPC_ActivateSurvivalShield(Vector3 aim)
+    {
+        var session = FindAnyObjectByType<GameSession>();
+        if (session == null || session.Phase != GamePhase.MiniGame || MiniGameRank > 0) return;
+
+        SurvivalAim = aim;
+        SurvivalShieldRequestSequence++;
+    }
+
+    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
+    public void RPC_RespondTrophyPurchase(bool buy)
+    {
+        var session = FindAnyObjectByType<GameSession>();
+        session?.ResolveTrophyPurchase(this, buy);
+    }
+
     public void ResetMiniGameState()
     {
         if (!HasStateAuthority) return;
         MiniGameProgress = 0;
         MiniGameRank = 0;
+        SurvivalPosition = Vector3.zero;
+        SurvivalMoveInput = Vector2.zero;
+        SurvivalAim = Vector3.forward;
+        SurvivalShieldTimer = default;
+        SurvivalShieldRequestSequence = 0;
     }
 
     public void SetMiniGameRank(int rank)
     {
         if (!HasStateAuthority) return;
         MiniGameRank = rank;
+    }
+
+    public void SetSurvivalPosition(Vector3 position)
+    {
+        if (!HasStateAuthority) return;
+        SurvivalPosition = position;
+    }
+
+    public void StartSurvivalShield(float duration)
+    {
+        if (!HasStateAuthority || duration <= 0f) return;
+        SurvivalShieldTimer = TickTimer.CreateFromSeconds(Runner, duration);
     }
     //-- 여기까지 함수추가함
     /// <summary>분기 노드에서 길 선택. IsAwaitingBranch일 때만 유효.</summary>
@@ -333,11 +398,11 @@ public class NetworkPlayer : NetworkBehaviour
         PendingSteps     = Mathf.Max(0, PendingSteps - 1);
         IsAwaitingBranch = false;
 
+        OpenTrophyPurchaseAtCurrentNode();
+
         // 남은 칸이 있으면 다음 칸부터 이어서 한 칸씩 진행. 없으면 도착 처리.
-        if (PendingSteps > 0)
+        if (PendingSteps > 0 && !IsTrophyPurchasePending)
             StepTimer = TickTimer.CreateFromSeconds(Runner, stepInterval);
-        else
-            OnLanded();
     }
 
     /// <summary>Host 전용 — 한 칸(노드)씩 순차 이동. 분기 만나면 대기 상태로 진입.</summary>
@@ -346,12 +411,13 @@ public class NetworkPlayer : NetworkBehaviour
         if (!HasStateAuthority) return;
         if (PendingSteps <= 0) return;
         if (IsAwaitingBranch) return;
+        if (IsTrophyPurchasePending) return;
         if (!StepTimer.ExpiredOrNotRunning(Runner)) return;
 
         StepOnce();
 
         // 아직 이동이 남았고 분기 대기가 아니면 다음 칸을 위한 간격을 재설정.
-        if (PendingSteps > 0 && !IsAwaitingBranch)
+        if (PendingSteps > 0 && !IsAwaitingBranch && !IsTrophyPurchasePending)
             StepTimer = TickTimer.CreateFromSeconds(Runner, stepInterval);
     }
 
@@ -376,11 +442,11 @@ public class NetworkPlayer : NetworkBehaviour
             // 외길 — 한 칸 전진
             CurrentNodeId = node.NextNodes[0].NodeId;
             PendingSteps--;
+            OpenTrophyPurchaseAtCurrentNode();
 
             if (PendingSteps == 0)
             {
                 Debug.Log($"[NetworkPlayer] Slot {SlotIndex} move complete → Node {CurrentNodeId}");
-                OnLanded();
             }
         }
         else
@@ -391,12 +457,18 @@ public class NetworkPlayer : NetworkBehaviour
         }
     }
 
-    /// <summary>Host — 이동을 마치고 최종 칸에 도착했을 때의 도착 효과 훅 (현재: 트로피 노드 구매).</summary>
-    private void OnLanded()
+    private void OpenTrophyPurchaseAtCurrentNode()
     {
         if (!HasStateAuthority) return;
         var session = FindAnyObjectByType<GameSession>();
-        session?.TryBuyTrophyAt(this);
+        session?.OpenTrophyPurchaseAt(this);
+    }
+
+    public void ResumeAfterTrophyChoice()
+    {
+        if (!HasStateAuthority || PendingSteps <= 0 || IsAwaitingBranch) return;
+        if (!IsCurrentTurnOnHost()) return;
+        StepTimer = TickTimer.CreateFromSeconds(Runner, stepInterval);
     }
 
     // ── 손패 조작 (Host 전용) ────────────────────────────────────────
@@ -636,6 +708,12 @@ public class NetworkPlayer : NetworkBehaviour
         if (amount <= 0) return;
         Trophies += amount;
         Debug.Log($"[NetworkPlayer] Slot {SlotIndex} 트로피 +{amount} → 총 {Trophies}");
+    }
+
+    public void SetTrophyPurchasePending(bool pending)
+    {
+        if (!HasStateAuthority) return;
+        IsTrophyPurchasePending = pending;
     }
 
     /// <summary>Host 전용 — 코인 지급.</summary>

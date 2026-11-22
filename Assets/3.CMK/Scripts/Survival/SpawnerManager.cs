@@ -1,14 +1,18 @@
+using System;
 using UnityEngine;
 using System.Collections;
+using Random = UnityEngine.Random;
 
 public class SpawnerManager : MonoBehaviour
 {
     public GameObject spawnerPrefab;
     public SpawnData data;
-    public GameTimer timer; //  ¿©±â¼­ ½Ã°£ °¡Á®¿È
+    public GameTimer timer; // ì—¬ê¸°ì„œ ì‹œê°„ ê°€ì ¸ì˜´
 
     private float spawnInterval;
     private float timerLocal = 0f;
+
+    public event Action<GameObject> SpawnerCreated;
 
     void Start()
     {
@@ -17,13 +21,12 @@ public class SpawnerManager : MonoBehaviour
 
     void Update()
     {
-        if (timer.IsTimeOver) return; //  ½Ã°£ ³¡³ª¸é Á¾·á
-        if (PlayerLifeManager.Instance != null && PlayerLifeManager.Instance.AllPlayersDead) return; // ¸ðµç ÇÃ·¹ÀÌ¾î°¡ Á×À¸¸é Á¾·á
+        if (timer.IsTimeOver) return; // ì‹œê°„ ëë‚˜ë©´ ì¢…ë£Œ
+        if (PlayerLifeManager.Instance != null && PlayerLifeManager.Instance.AllPlayersDead) return; // ëª¨ë“  í”Œë ˆì´ì–´ê°€ ì£½ìœ¼ë©´ ì¢…ë£Œ
 
         timerLocal += Time.deltaTime;
 
         float gameTime = timer.maxTime - timer.RemainTime;
-
         float difficulty = gameTime * 0.1f;
 
         float minInterval = Mathf.Max(0.5f, data.minSpawnInterval - difficulty);
@@ -32,7 +35,6 @@ public class SpawnerManager : MonoBehaviour
         if (timerLocal >= spawnInterval)
         {
             timerLocal = 0f;
-
             spawnInterval = Random.Range(minInterval, maxInterval);
 
             int spawnCount = Random.Range(
@@ -71,7 +73,8 @@ public class SpawnerManager : MonoBehaviour
 
             if (cols.Length == 0)
             {
-                Instantiate(spawnerPrefab, spawnPos, Quaternion.identity);
+                GameObject created = Instantiate(spawnerPrefab, spawnPos, Quaternion.identity);
+                SpawnerCreated?.Invoke(created);
                 return;
             }
         }

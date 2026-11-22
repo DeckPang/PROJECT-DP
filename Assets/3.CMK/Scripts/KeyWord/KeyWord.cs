@@ -1,20 +1,20 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
+using Random = UnityEngine.Random;
 
 public class KeyWord : MonoBehaviour
 {
-
     [SerializeField]
     private KeyWordSettings setting;
 
     [Header("Player")]
-    public Transform player;            //Player À§Ä¡
+    public Transform player;            // Player ìœ„ì¹˜
 
     [Header("UI")]
-    public GameObject KeyWordPrefabs;   //È­¸é¿¡ ³ªÅ¸³¯ ´Ü¾î UI 
-    public Transform uiDistance;        //±âÁØ À§Ä¡
-
+    public GameObject KeyWordPrefabs;   // í™”ë©´ì— ë‚˜íƒ€ë‚  ë‹¨ì–´ UI
+    public Transform uiDistance;        // ê¸°ì¤€ ìœ„ì¹˜
 
     public int CurrentCount = 0;
     private int index = 0;
@@ -22,10 +22,71 @@ public class KeyWord : MonoBehaviour
     Queue<KeyCode> keyQueue = new Queue<KeyCode>();
     Queue<GameObject> uiQueue = new Queue<GameObject>();
     KeyCode[] keys = { KeyCode.W, KeyCode.A, KeyCode.S, KeyCode.D };
+    private bool externalControl;
+
+    public KeyWordSettings Settings => setting;
+
+    public void SetExternalControl(bool value)
+    {
+        externalControl = value;
+        if (value) ClearExternalView();
+    }
+
+    public void ConfigureExternalView(int progress, Func<int, KeyCode> keyProvider)
+    {
+        ClearExternalView();
+        if (setting == null || keyProvider == null) return;
+
+        CurrentCount = Mathf.Clamp(progress, 0, setting.TotalCount);
+        index = CurrentCount;
+        int visibleCount = Mathf.Min(setting.StartCount, setting.TotalCount - CurrentCount);
+        for (int i = 0; i < visibleCount; i++)
+            AddKey(keyProvider(CurrentCount + i));
+    }
+
+    public void SyncExternalProgress(int progress, Func<int, KeyCode> keyProvider)
+    {
+        if (!externalControl || setting == null || keyProvider == null) return;
+        if (progress < CurrentCount || progress > CurrentCount + 1)
+        {
+            ConfigureExternalView(progress, keyProvider);
+            return;
+        }
+
+        while (CurrentCount < progress)
+        {
+            if (keyQueue.Count > 0) RemoveKey();
+            CurrentCount++;
+
+            int nextIndex = CurrentCount + setting.StartCount - 1;
+            if (nextIndex < setting.TotalCount)
+                AddKey(keyProvider(nextIndex));
+        }
+    }
+
+    public void ClearExternalView()
+    {
+        keyQueue.Clear();
+        while (uiQueue.Count > 0)
+        {
+            GameObject item = uiQueue.Dequeue();
+            if (item != null) Destroy(item);
+        }
+        CurrentCount = 0;
+        index = 0;
+    }
+
+    public void PlacePlayerAtProgress(Transform target, Vector3 startPosition, int progress)
+    {
+        if (target == null || setting == null) return;
+        target.position = startPosition + Vector3.right * (progress * setting.moveDistance);
+    }
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
+        if (externalControl) return;
+
         for (int i = 0; i < setting.StartCount; i++)
         {
             AddKey();
@@ -35,13 +96,12 @@ public class KeyWord : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-
+        if (externalControl) return;
         if (keyQueue.Count == 0) return;
 
         if (Input.GetKeyDown(keyQueue.Peek()))
         {
             RemoveKey();
-
             MoveForward();
 
             CurrentCount++;
@@ -56,38 +116,35 @@ public class KeyWord : MonoBehaviour
         }
     }
 
-
-
-    void AddKey() // µÚ¿¡ ºÙÀÏ Key
+    void AddKey() // ë’¤ì— ë¶™ì¼ Key
     {
+        KeyCode new_key = keys[Random.Range(0, keys.Length)]; // WASD ì¤‘ ëœë¤í•˜ê²Œ ì €ì¥
+        AddKey(new_key);
+    }
 
-        KeyCode new_key = keys[Random.Range(0, keys.Length)]; //WASDÁß ·£´ıÇÏ°Ô ÀúÀå
-        keyQueue.Enqueue(new_key); // ±× °ªÀ» µÚ¿¡ ºÙÀÓ
+    void AddKey(KeyCode new_key)
+    {
+        keyQueue.Enqueue(new_key); // ê·¸ ê°’ì„ ë’¤ì— ë¶™ì„
 
-        GameObject obj = Instantiate(KeyWordPrefabs); // UIPrefabÀ» Distance¸¸Å­ °Å¸®¸¦ ÁÖ°í »ı¼º
+        GameObject obj = Instantiate(KeyWordPrefabs); // UI Prefabì„ ìƒì„±
         obj.transform.SetParent(uiDistance, false);
-        obj.GetComponent<TMP_Text>().text = new_key.ToString();       // ¾î¶² ±ÛÀÚÀÎÁö °¡Á®¿À±â
-
+        obj.GetComponent<TMP_Text>().text = new_key.ToString();
         obj.GetComponent<RectTransform>().anchoredPosition = new Vector2(index * setting.Spacing, 0);
 
         index++;
-
-        uiQueue.Enqueue(obj); // »ı¼ºÇÑ UIµµ µÚ¿¡ ºÙÀÓ
-
+        uiQueue.Enqueue(obj); // ìƒì„±í•œ UIë„ ë’¤ì— ë¶™ì„
     }
 
-    void RemoveKey() // Player°¡ ¸ÂÃá KeyWord¸¦ Á¦°Å
+    void RemoveKey() // Playerê°€ ë§ì¶˜ KeyWordë¥¼ ì œê±°
     {
-        keyQueue.Dequeue(); // ¾Õ¿¡ ´Ü¾î Á¦°Å
+        keyQueue.Dequeue(); // ì•ì— ë‹¨ì–´ ì œê±°
 
         GameObject obj = uiQueue.Dequeue();
-        Destroy(obj); // UIµµ Á¦°Å
-
+        Destroy(obj); // UIë„ ì œê±°
     }
 
     void MoveForward()
     {
         player.position += Vector3.right * setting.moveDistance;
     }
-
 }

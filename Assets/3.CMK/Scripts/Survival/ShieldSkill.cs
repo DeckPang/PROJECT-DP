@@ -1,7 +1,22 @@
+using System;
 using UnityEngine;
 
 public class ShieldSkill : MonoBehaviour
 {
+    private bool externalControl;
+    private Vector3 externalAim;
+
+    public event Action<ShieldSkill, Bullet, Vector3> BulletReflected;
+
+    public void SetExternalControl(bool value)
+    {
+        externalControl = value;
+    }
+
+    public void SetExternalAim(Vector3 aim)
+    {
+        externalAim = aim;
+    }
 
     void OnTriggerEnter(Collider col)
     {
@@ -11,27 +26,26 @@ public class ShieldSkill : MonoBehaviour
 
             if (bullet != null)
             {
-                //  ¸¶¿ì½º À§Ä¡  Ray »ı¼º
-                Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-
-                RaycastHit hit;
                 Vector3 targetPoint;
-
-                //  ·¹ÀÌ ¸ÂÀº ÁöÁ¡ ±¸ÇÏ±â
-                if (Physics.Raycast(ray, out hit))
+                if (externalControl)
                 {
-                    targetPoint = hit.point;
+                    targetPoint = externalAim;
                 }
                 else
                 {
-                    // ¾Æ¹«°Íµµ ¾È ¸ÂÀ¸¸é ¸Ö¸® ½î±â
-                    targetPoint = ray.origin + ray.direction * 100f;
+                    // ë§ˆìš°ìŠ¤ ìœ„ì¹˜ Ray ìƒì„±
+                    Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
+                    if (Physics.Raycast(ray, out RaycastHit hit))
+                        targetPoint = hit.point;
+                    else
+                        targetPoint = ray.origin + ray.direction * 100f;
                 }
 
-                //  ¹æÇâ °è»ê (½¯µå  ¸¶¿ì½º À§Ä¡)
+                // ì‰´ë“œ â†’ ë§ˆìš°ìŠ¤ ìœ„ì¹˜ ë°©í–¥ ê³„ì‚°
                 Vector3 dir = (targetPoint - transform.position).normalized;
 
                 bullet.Reflect(dir);
+                BulletReflected?.Invoke(this, bullet, dir);
             }
         }
     }
