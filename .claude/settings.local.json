@@ -13,7 +13,12 @@
       "PowerShell(Get-Process *)",
       "Bash(Get-ChildItem -Path \"C:\\\\2.Unity\\\\PROJECT-DP\\\\Assets\" -Directory)",
       "Bash(Select-Object Name)",
-      "Bash(Get-ChildItem -Path \"C:\\\\2.Unity\\\\PROJECT-DP\\\\Assets\\\\2.YYB\\\\Scripts\" -Recurse -File)"
+      "Bash(Get-ChildItem -Path \"C:\\\\2.Unity\\\\PROJECT-DP\\\\Assets\\\\2.YYB\\\\Scripts\" -Recurse -File)",
+      "Bash(python -c ' *)",
+      "Bash(python -c \"open\\('Assets/1.KMK/Scripts/UI/CardHandView.cs',encoding='utf-8'\\).read\\(\\); print\\('UTF-8 OK'\\)\")",
+      "mcp__mcp-unity__recompile_scripts",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)"
     ]
   }
 }
